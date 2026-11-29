@@ -1,8 +1,8 @@
 # State: skipper
 
-Last updated: 2026-11-20 by the looper (#3, the stream to the Admiral).
+Last updated: 2026-11-29 by the looper (#11, tacplus 2.6.17 and its build image pinned).
 
-- **Version:** 0.1.0, unreleased. Compiler: tacplus 2.6, pinned to 2.6.13 and its build image by digest
+- **Version:** 0.1.0, unreleased. Compiler: tacplus 2.6, pinned to 2.6.17 and its build image by digest
   (`tacplus.lock`).
 - **What works:** a tenant-owned tacplus Rust service, `skipper` (registry id 110), on the generated
   `ServiceManager`, with `just gates` (the LLM-rule gate, tacplus build, `cargo build --locked`, `cargo test
@@ -23,7 +23,7 @@ Last updated: 2026-11-20 by the looper (#3, the stream to the Admiral).
   until #4 and #6); a shutdown ends it with `last`; each message carries the trace of what caused it.
 - **Gaps:** nothing sends a report to the Admiral yet: validation (#4) calls `AdmiralChannel::send_report`, so
   tickets stay `RECEIVED` until then. Make-before-break rotation of the stream waits for a tacplus 2.7 release to pin
-  (here and in the Admiral); on 2.6.13 the stream ends at each token's `exp` and resumes on reconnect, and the
+  (here and in the Admiral); on 2.6 the stream ends at each token's `exp` and resumes on reconnect, and the
   generated client retries every 5s, not with growing backoff (PROPOSALS.md). The stream's state is in memory. Tickets are held in memory, lost on a restart (PROPOSALS.md, a
   durable ticket store). No rpc asks the advisor yet, and its reads answer "unavailable" until they read the ticket
   desk and the redacted config (#6) (PROPOSALS.md); the model alias is a constant, not config, and whether llmproxy
