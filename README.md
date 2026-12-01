@@ -45,10 +45,11 @@ The Admiral never dials in: it reaches the Skipper only on this stream. `src/cor
   cursor (the ticket has no state for them).
 - **Requests** are the Admiral's asking; the Skipper decides. It answers only for reports it sent, and declines the
   tenant config read (until assisted configuration, #6) and a re-run reproduction (until validation, #4), saying why.
-- **Ends:** the generated client reconnects after any end (every 5s). A shutdown ends the stream with `last`. On a
-  tacplus with make-before-break rotation (tacplus-dev/tacplus#322, after 2.6.13) the generated client carries the
-  stream across tokens itself; on 2.6.13 the Admiral's server ends it at the token's `exp` and the client reconnects,
-  resuming from the cursors.
+- **Ends:** the generated client reconnects after any end (every 5s). A shutdown ends the stream with `last`. On
+  tacplus 2.7 the generated client carries the stream across tokens itself, by make-before-break rotation
+  (tacplus-dev/tacplus#322), when the Admiral serves the `AdmiralRotating` sibling (2.7 there too); against an
+  Admiral on 2.6 it falls back to the plain stream, which the Admiral's server ends at the token's `exp`, and the
+  client reconnects, resuming from the cursors.
 
 Each message carries the trace of what caused it: an answer the Admiral request's `trace_id`, a report the trace of
 the work that sent it, on every stream it is sent on.
@@ -57,7 +58,7 @@ the work that sent it, on every stream it is sent on.
 
 Skipper is a tacplus Rust service (`tacplus.yaml`): the proto package `skipper` (`proto/services/skipper.proto`)
 declares it `tenant_owned`, so the generated door refuses every caller outside its instance's tenant. The
-compiler line is tacplus 2.6; `tacplus.lock` pins its exact release and build image by digest (`tacplus pin`
+compiler line is tacplus 2.7; `tacplus.lock` pins its exact release and build image by digest (`tacplus pin`
 moves it, in a commit). Generated code (`target/generated-sources`) is never committed.
 
 ```bash
@@ -73,7 +74,7 @@ model, a chassis crate, a token or client type, a crate path beyond the read tra
 of the process (`std::fs`, `std::net`, ...); its fixture test `scripts/llm-rule-gate-test.sh` runs first.
 
 The build pipeline runs the gates, then its security checks; their cargo-deny reads `deny.toml` (looper-scan's
-default policy, plus the license of each crate tacplus generates: tacplus-dev/tacplus#368).
+default policy).
 
 Its service id comes from the global registry (tacplus-dev/registry); `tacplus registry --proto-dir proto`
 syncs the lock `proto/registry.yaml`.
