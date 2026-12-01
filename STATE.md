@@ -1,9 +1,9 @@
 # State: skipper
 
-Last updated: 2026-11-29 by the looper (#11, tacplus 2.6.17 and its build image pinned).
+Last updated: 2026-12-01 by the looper (#10, tacplus floor 2.7, 2.7.2 and its build image pinned).
 
-- **Version:** 0.1.0, unreleased. Compiler: tacplus 2.6, pinned to 2.6.17 and its build image by digest
-  (`tacplus.lock`).
+- **Version:** 0.1.0, unreleased. Compiler: tacplus 2.7, pinned to 2.7.2 and its build image by digest
+  (`tacplus.lock`). tacplus 2.8 is released; the floor's move to it is a change of its own (PROPOSALS.md).
 - **What works:** a tenant-owned tacplus Rust service, `skipper` (registry id 110), on the generated
   `ServiceManager`, with `just gates` (the LLM-rule gate, tacplus build, `cargo build --locked`, `cargo test
   --locked`) passing. The ticket API (`skipper.Tickets`, README): `CreateTicket`, `GetTicket` and `SubscribeTicket`
@@ -22,12 +22,12 @@ Last updated: 2026-11-29 by the looper (#11, tacplus 2.6.17 and its build image 
   (FILED, FIX_LANDED, FIX_DEPLOYED, CLOSED), each once; its requests are decided by the Skipper (declined, with why,
   until #4 and #6); a shutdown ends it with `last`; each message carries the trace of what caused it.
 - **Gaps:** nothing sends a report to the Admiral yet: validation (#4) calls `AdmiralChannel::send_report`, so
-  tickets stay `RECEIVED` until then. Make-before-break rotation of the stream waits for a tacplus 2.7 release to pin
-  (here and in the Admiral); on 2.6 the stream ends at each token's `exp` and resumes on reconnect, and the
-  generated client retries every 5s, not with growing backoff (PROPOSALS.md). The stream's state is in memory. Tickets are held in memory, lost on a restart (PROPOSALS.md, a
+  tickets stay `RECEIVED` until then. Make-before-break rotation of the stream: the Skipper's generated client
+  rotates on 2.7, but the Admiral is still on 2.6 (its move, tacplus-dev/admiral#12), so the stream still ends at each
+  token's `exp` and resumes on reconnect; the generated client retries every 5s, not with growing backoff
+  (PROPOSALS.md). The stream's state is in memory. Tickets are held in memory, lost on a restart (PROPOSALS.md, a
   durable ticket store). No rpc asks the advisor yet, and its reads answer "unavailable" until they read the ticket
   desk and the redacted config (#6) (PROPOSALS.md); the model alias is a constant, not config, and whether llmproxy
   being down holds skipper's readiness is unverified (PROPOSALS.md). No release image or workflow, and no CI
-  workflow running `just gates` (PROPOSALS.md). `deny.toml` clarifies the generated crates' license until tacplus
-  writes it (tacplus-dev/tacplus#368).
+  workflow running `just gates` (PROPOSALS.md).
 - **Blockers:** none.
