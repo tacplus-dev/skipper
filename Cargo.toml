@@ -28,4 +28,4 @@ token = { path = "target/generated-sources/model/chassis/token" }
 key = { path = "target/generated-sources/model/chassis/key" }
 jwk = { path = "target/generated-sources/model/chassis/jwk" }
 grpcserver = { path = "target/generated-sources/model/chassis/grpcserver" }
-base64 = "0.21"
+base64 = "0.22"

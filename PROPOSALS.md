@@ -15,12 +15,14 @@ Loopers propose here; Jody decides, and an accepted proposal becomes a ROADMAP l
 - **Delete deny.toml's clarifications** once `tacplus.lock` pins a tacplus whose generated crates declare
   their license (tacplus-dev/tacplus#368, open; 2.6.13 still writes none): until then deny.toml states each
   generated crate's license as Apache-2.0, the SPDX header tacplus.yaml puts on every generated file, as
-  tacplus-dev/redo's does.
+  tacplus-dev/redo's does. Done in #10: tacplus 2.7.2 declares `license = "Apache-2.0"` in every generated
+  manifest, so deny.toml is looper-scan's default again.
 - **Three unmaintained crates reach skipper only through the generated chassis** (cargo-deny, reported but
   not failing the policy): `chrono` (RUSTSEC-2026-0543, via `logger`), `rustls-pemfile` (RUSTSEC-2025-0134,
   via `httpclient`, `servicemanager`), `unsafe-libyaml` (RUSTSEC-2024-0449, via `serde_yaml` in `grpcconfig`,
   `grpcserver`, the model's types). The fix is tacplus's generator, not this repository: worth a tacplus issue
-  if none tracks them.
+  if none tracks them. On tacplus 2.7.2 (#10) two are gone; `chrono` remains, through `rmcp` and its `schemars`
+  (the generated model's MCP surface), no longer through the chassis.
 
 ## From #2 (the ticket API), 2026-11-20
 
@@ -70,11 +72,13 @@ Loopers propose here; Jody decides, and an accepted proposal becomes a ROADMAP l
   the stream at each token's `exp` and the Skipper reconnects and resumes from its cursors. Rotation is the generated
   client's, so the Skipper's code does not change: `tacplus pin` to the first 2.7 release, here and in
   tacplus-dev/admiral (both sides must serve the `AdmiralRotating` sibling), then check on a deploy that the stream
-  outlives a token.
-- **Reconnect with growing backoff and jitter.** The generated bidi client (tacplus 2.6.13 `grpcclient_bidi.rs.tmpl`)
-  retries every 5s, fixed; the design says "reconnects with backoff". Every Skipper of a deployment redialling an
-  Admiral that is down, every 5s at once, is the herd that backoff avoids. It is the generator's (a tacplus feature),
-  not code to write around here.
+  outlives a token. Pinned here in #10 (2.7.2: the generated client opens the stream through
+  `rotation::RotatingChannel`, falling back to the plain stream against a server without the sibling); the
+  Admiral's half is tacplus-dev/admiral's move to 2.7, and the deploy check after it.
+- **Reconnect with growing backoff and jitter.** The generated bidi client (tacplus 2.6.13 `grpcclient_bidi.rs.tmpl`,
+  and 2.7.2's) retries every 5s, fixed; the design says "reconnects with backoff". Every Skipper of a deployment
+  redialling an Admiral that is down, every 5s at once, is the herd that backoff avoids. It is the generator's (a
+  tacplus feature), not code to write around here.
 - **Ticket history for the stages with no ticket state.** `TRIAGED`, `GROUPED`, `ESCALATED` and `FIX_RELEASED` move
   only the stream's cursor: the desk moves a ticket only to a new state, so the reporter hears nothing of them. A
   ticket event that records a step without a state change (or states for them) would keep the reporter updated on
@@ -83,3 +87,9 @@ Loopers propose here; Jody decides, and an accepted proposal becomes a ROADMAP l
   as the tickets are: with a durable ticket store (from #2, above) they belong in the same record.
 - **The Admiral's requests answered for real**: the tenant's redacted config once assisted configuration reads it
   (#6), a re-run reproduction once validation runs one (#4). Until then `AdmiralChannel::decide` declines both.
+
+## From #10 (tacplus floor 2.7), 2026-12-01
+
+- **Floor 2.8.** tacplus v2.8.0 was released (2026-12-01, `build:2.8.0` published) while #10 moved the floor to 2.7,
+  as #10 asked. 2.8 changes the chassis's config (tacplus#262: the token file, audience and config path come from
+  config, not the environment), so the move is a change of its own, with the deployment's config, not a relock.
