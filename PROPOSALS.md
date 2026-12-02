@@ -87,9 +87,3 @@ Loopers propose here; Jody decides, and an accepted proposal becomes a ROADMAP l
   as the tickets are: with a durable ticket store (from #2, above) they belong in the same record.
 - **The Admiral's requests answered for real**: the tenant's redacted config once assisted configuration reads it
   (#6), a re-run reproduction once validation runs one (#4). Until then `AdmiralChannel::decide` declines both.
-
-## From #10 (tacplus floor 2.7), 2026-12-01
-
-- **Floor 2.8.** tacplus v2.8.0 was released (2026-12-01, `build:2.8.0` published) while #10 moved the floor to 2.7,
-  as #10 asked. 2.8 changes the chassis's config (tacplus#262: the token file, audience and config path come from
-  config, not the environment), so the move is a change of its own, with the deployment's config, not a relock.

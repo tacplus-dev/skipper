@@ -33,9 +33,11 @@ async fn main() {
 }
 
 async fn run() -> Result<(), Box<dyn Error>> {
-    // ServiceManager::new() reads BOOTSTRAP_CONFIG, connects to kernel over mTLS and returns once the
-    // service has its identity (in its tenant's namespace) and config; sm.run() serves the generated
-    // surface, behind the generated door that refuses callers outside this instance's tenant, until shutdown.
+    // ServiceManager::new() reads its config from the uni-config alone (tacplus 2.8, tacplus#262): the -c/--config
+    // file, else the platform's fixed /etc/tacplus/bootstrap.yaml, the projected token file among it (k8s_token_file);
+    // no environment variable names a path or a token. It connects to kernel over mTLS and returns once the service
+    // has its identity (in its tenant's namespace) and config; sm.run() serves the generated surface, behind the
+    // generated door that refuses callers outside this instance's tenant, until shutdown.
     let sm = Arc::new(ServiceManager::new().await?);
     // The core holds the ServiceManager, and with it every client and token; its advisor reaches the model through
     // llmproxy (by default Opus) and gets nothing else (src/advisor, scripts/llm-rule-gate.sh).

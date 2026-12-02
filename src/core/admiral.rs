@@ -11,7 +11,7 @@
 //! - What the Admiral sends is a request: the Skipper decides each one by its own policy (`AdmiralChannel::decide`)
 //!   and answers or declines it. It never acts past its own privileges for one.
 //!
-//! The generated S2S client holds the stream: it reconnects after any end, and calls `opening` on each connect. On
+//! The generated S2S client holds the stream: it reconnects after any end, and calls `opening` on each connect. From
 //! tacplus 2.7 it carries the stream across tokens itself, by make-before-break rotation (tacplus-dev/tacplus#259,
 //! #322), when the Admiral serves its rotating sibling; against an Admiral on 2.6 the server ends the stream at the
 //! token's `exp` and the client reconnects. Either way nothing here changes: the resume cursors and the resent
