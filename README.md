@@ -45,9 +45,9 @@ The Admiral never dials in: it reaches the Skipper only on this stream. `src/cor
   cursor (the ticket has no state for them).
 - **Requests** are the Admiral's asking; the Skipper decides. It answers only for reports it sent, and declines the
   tenant config read (until assisted configuration, #6) and a re-run reproduction (until validation, #4), saying why.
-- **Ends:** the generated client reconnects after any end (every 5s). A shutdown ends the stream with `last`. On
+- **Ends:** the generated client reconnects after any end (every 5s). A shutdown ends the stream with `last`. Since
   tacplus 2.7 the generated client carries the stream across tokens itself, by make-before-break rotation
-  (tacplus-dev/tacplus#322), when the Admiral serves the `AdmiralRotating` sibling (2.7 there too); against an
+  (tacplus-dev/tacplus#322), when the Admiral serves the `AdmiralRotating` sibling (2.7 or later there too); against an
   Admiral on 2.6 it falls back to the plain stream, which the Admiral's server ends at the token's `exp`, and the
   client reconnects, resuming from the cursors.
 
@@ -58,7 +58,7 @@ the work that sent it, on every stream it is sent on.
 
 Skipper is a tacplus Rust service (`tacplus.yaml`): the proto package `skipper` (`proto/services/skipper.proto`)
 declares it `tenant_owned`, so the generated door refuses every caller outside its instance's tenant. The
-compiler line is tacplus 2.7; `tacplus.lock` pins its exact release and build image by digest (`tacplus pin`
+compiler line is tacplus 2.8; `tacplus.lock` pins its exact release and build image by digest (`tacplus pin`
 moves it, in a commit). Generated code (`target/generated-sources`) is never committed.
 
 ```bash
