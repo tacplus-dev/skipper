@@ -12,3 +12,4 @@ Append-only: add entries at the end, never edit or remove one (CI enforces it). 
 - 2026-11-28 looper issue Pinned images behind their lines: relock (tacplus.lock: tacplus 2.6.14 → 2.6.16, and 1 more) (#9)
 - 2026-11-29 looper issue Pinned images behind their lines: relock (tacplus.lock: tacplus 2.6.16 → 2.6.17, and 1 more) (#11)
 - 2026-11-30 looper issue curve25519-dalek 5.0.0 (RUSTSEC-2026-0620, AVX-512 scalar multiplication bug): bump to 5.1.0 (#12)
+- 2026-12-01 looper issue tacplus floor is 2.6; 2.7 is released (v2.7.0), its build image not yet published (#10)
