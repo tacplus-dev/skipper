@@ -1,6 +1,6 @@
 # State: skipper
 
-Last updated: 2026-12-02 by the looper (#15, tacplus floor 2.8, 2.8.0 and its build image pinned).
+Last updated: 2026-12-02 by the looper (#3, the stream rotates on both sides).
 
 - **Version:** 0.1.0, unreleased. Compiler: tacplus 2.8, pinned to 2.8.0 and its build image by digest
   (`tacplus.lock`). The generated ServiceManager reads its config from the uni-config alone (the -c file, else
@@ -18,14 +18,15 @@ Last updated: 2026-12-02 by the looper (#15, tacplus floor 2.8, 2.8.0 and its bu
   (`just llm-rule`, with its 44-case fixture test) fails the build if the advisor's side could reach a state
   client, a token or a write path. Every model call and read carries the asking request's `trace_id`. The stream
   to the Admiral (#3, `src/core/admiral.rs`, `depends: [admiral]`): the Skipper dials out and holds one
-  `admiral.Admiral/BrokerSkipperChannel` through the generated S2S client, which reconnects after any end; each opening
+  `admiral.Admiral/BrokerSkipperChannel` through the generated S2S client, which rotates
+  its token make-before-break (the Admiral serves `admiral.AdmiralRotating`) and reconnects after any end; each opening
   is a hello with the resume cursors plus every unaccepted report revision; the Admiral's updates move the tickets
   (FILED, FIX_LANDED, FIX_DEPLOYED, CLOSED), each once; its requests are decided by the Skipper (declined, with why,
   until #4 and #6); a shutdown ends it with `last`; each message carries the trace of what caused it.
 - **Gaps:** nothing sends a report to the Admiral yet: validation (#4) calls `AdmiralChannel::send_report`, so
-  tickets stay `RECEIVED` until then. Make-before-break rotation of the stream: the Skipper's generated client
-  rotates (since 2.7), but the Admiral is still on 2.6 (its move, tacplus-dev/admiral#12), so the stream still ends at each
-  token's `exp` and resumes on reconnect; the generated client retries every 5s, not with growing backoff
+  tickets stay `RECEIVED` until then. Make-before-break rotation of the stream is the generated client's and the
+  Admiral's (`admiral.AdmiralRotating`, tacplus-dev/admiral#12): not yet checked on a deploy that the stream outlives a
+  token (PROPOSALS.md); the generated client retries every 5s, not with growing backoff
   (PROPOSALS.md). The stream's state is in memory. Tickets are held in memory, lost on a restart (PROPOSALS.md, a
   durable ticket store). No rpc asks the advisor yet, and its reads answer "unavailable" until they read the ticket
   desk and the redacted config (#6) (PROPOSALS.md); the model alias is a constant, not config, and whether llmproxy
