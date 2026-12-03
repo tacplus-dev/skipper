@@ -88,4 +88,29 @@ Loopers propose here; Jody decides, and an accepted proposal becomes a ROADMAP l
 - **The stream's state is in memory.** The reports sent, their acceptance and the update cursors are lost on a restart,
   as the tickets are: with a durable ticket store (from #2, above) they belong in the same record.
 - **The Admiral's requests answered for real**: the tenant's redacted config once assisted configuration reads it
-  (#6), a re-run reproduction once validation runs one (#4). Until then `AdmiralChannel::decide` declines both.
+  (#6), a re-run reproduction once validation runs one (#4). Until then `AdmiralChannel::decide` declines both. Done
+  for the re-run in #4: it starts a validation on the request's trace and answers with the revision that carries it.
+
+## From #4 (validating a report), 2026-12-03
+
+- **The port to the tenant's services, for real.** `TenantServices` (src/core/validation.rs) is `NoTenantAccess`
+  today: tacplus has no path for a service to call its tenant's services by method with a JSON request, nor to read a
+  call's trace events, log lines and versions (tacplus-dev/tacplus#1235, filed as this issue's half; the trace is
+  tacplus-dev/tacplus#265 and tacplus-dev/eventbus#63). Every report goes to the Admiral not yet reproduced until an
+  adapter over that path replaces it in `SkipperHandler::new`. Whose access the replay uses (the reporter's
+  on-behalf-of token, or a narrower reproduction role) is tacplus#1235's to settle.
+- **The advisor proposes the reproduction.** Only a report with `calls` can be replayed; one in words alone (most
+  people's) is not run. The advisor could read the summary and details and propose the calls (a typed `Proposal` of
+  methods and JSON requests on the tenant's own services, which the core validates against the registry and runs
+  read-only rpcs of only), and a wrong answer (status OK) could be judged against what the reporter expected.
+- **Classification by the advisor, and the generator cause.** The core's classification is deterministic: the first
+  hop of the trace to answer an error, a named service being the tenant's code and any other hop a platform service.
+  It never says "generator", and a tenant service calling another of the tenant's is taken for a platform one. The
+  advisor's `Proposal::Classification` (#5) could refine it once its evidence read (`get_ticket_evidence`) reads the
+  validated report, the core keeping its own when the advisor's does not validate.
+- **Redaction of trace events and log lines by their types.** The evidence's free text passes the chassis's
+  `redact_credentials`, which catches only credential-shaped text (authorization, cookie, `*_token`, `*_secret`,
+  bearer tokens). `trace.TraceEvent.error` has no generated `Redact<T>`, and log lines are text; a generated
+  redaction for them is in tacplus#1235.
+- **The validations are in memory**, as the desk and the stream are: the revision counter, and a validation running
+  when the process stops, are lost on a restart (the durable ticket store, from #2, above).

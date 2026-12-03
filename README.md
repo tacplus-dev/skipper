@@ -21,7 +21,7 @@ target tenant's tid in `tenant`.
 
 | Rpc | What it does |
 |-----|--------------|
-| `CreateTicket` | Report a problem: acknowledged at once with a ticket in `RECEIVED`. A retry with the same `client_request_id` gets the same ticket. Rate-limited per reporter (`Config.reports_per_hour`, 10 by default): `RESOURCE_EXHAUSTED` past it. |
+| `CreateTicket` | Report a problem: acknowledged at once with a ticket in `RECEIVED`, and its validation starts. `calls` are the calls that went wrong, when the reporter has them (method, proto3 JSON request, status, trace id): what the Skipper replays. A retry with the same `client_request_id` gets the same ticket. Rate-limited per reporter (`Config.reports_per_hour`, 10 by default): `RESOURCE_EXHAUSTED` past it. |
 | `GetTicket` | The ticket's state and its history. |
 | `SubscribeTicket` | The ticket's current state, then each change, until the fix reaches the reporter's deployment (`FIX_DEPLOYED`) or the ticket is closed. |
 
@@ -44,7 +44,8 @@ The Admiral never dials in: it reaches the Skipper only on this stream. `src/cor
   states, each update once however often it is replayed, forward only. Triage, grouping and the release move only the
   cursor (the ticket has no state for them).
 - **Requests** are the Admiral's asking; the Skipper decides. It answers only for reports it sent, and declines the
-  tenant config read (until assisted configuration, #6) and a re-run reproduction (until validation, #4), saying why.
+  tenant config read (until assisted configuration, #6), saying why. A re-run of a reproduction it starts, on the
+  request's trace, and answers with the revision of the report that will carry the result.
 - **Ends:** the generated client reconnects after any end (every 5s). A shutdown ends the stream with `last`. Since
   tacplus 2.7 the generated client carries the stream across tokens itself, by make-before-break rotation
   (tacplus-dev/tacplus#322), when the Admiral serves the `AdmiralRotating` sibling (2.7 or later there too); against an
@@ -53,6 +54,28 @@ The Admiral never dials in: it reaches the Skipper only on this stream. `src/cor
 
 Each message carries the trace of what caused it: an answer the Admiral request's `trace_id`, a report the trace of
 the work that sent it, on every stream it is sent on.
+
+## Validating a report
+
+Every new report is validated (#4, `src/core/validation.rs`), on the report's trace, and sent to the Admiral whatever
+that finds: validation sets the report's reproduction, evidence and classification, never whether it is sent.
+
+- **Reproduce, re-run:** the reporter's calls are replayed against the tenant's own services with the tenant's own
+  access, 3 times; the report is reproduced only when at least 2 runs fail as reported. A report with no call, or one
+  whose calls answered wrongly without an error, is not run, and says so.
+- **Evidence:** the reproduction's exchanges, the reporter's calls (method, status and trace id only: their requests
+  never leave the tenant), the calls' trace events and log lines, and the versions on the path. Every free text passes
+  tacplus's generated credential redaction, and every field is held to the bound the Admiral's validation enforces.
+- **Classify:** the first hop of the trace to answer an error places the cause: a service the report names is the
+  tenant's code, another hop a platform service, each with a confidence (higher when reproduced); with no trace, a
+  reproduced report is the tenant's code at a low confidence and one not reproduced is not classified yet.
+- **Not yet reproduced** is sent too, with what was tried and what each attempt saw. The ticket moves to `VALIDATING`,
+  then `REPRODUCED` or `NOT_YET_REPRODUCED`.
+
+The tenant's services are reached through the core's port to them (`TenantServices`). tacplus has no path yet for a
+service to call its tenant's services by method, nor to read a call's trace, log lines and versions
+(tacplus-dev/tacplus#1235, tacplus-dev/tacplus#265), so until it does every report goes out not yet reproduced, saying
+why.
 
 ## Building
 
