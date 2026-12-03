@@ -1,6 +1,6 @@
 # State: skipper
 
-Last updated: 2026-12-02 by the looper (#3, the stream rotates on both sides).
+Last updated: 2026-12-03 by the looper (#4, validating a report).
 
 - **Version:** 0.1.0, unreleased. Compiler: tacplus 2.8, pinned to 2.8.0 and its build image by digest
   (`tacplus.lock`). The generated ServiceManager reads its config from the uni-config alone (the -c file, else
@@ -22,9 +22,18 @@ Last updated: 2026-12-02 by the looper (#3, the stream rotates on both sides).
   its token make-before-break (the Admiral serves `admiral.AdmiralRotating`) and reconnects after any end; each opening
   is a hello with the resume cursors plus every unaccepted report revision; the Admiral's updates move the tickets
   (FILED, FIX_LANDED, FIX_DEPLOYED, CLOSED), each once; its requests are decided by the Skipper (declined, with why,
-  until #4 and #6); a shutdown ends it with `last`; each message carries the trace of what caused it.
-- **Gaps:** nothing sends a report to the Admiral yet: validation (#4) calls `AdmiralChannel::send_report`, so
-  tickets stay `RECEIVED` until then. Make-before-break rotation of the stream is the generated client's and the
+  until #6 for the config; a reproduction it re-runs); a shutdown ends it with `last`; each message carries the
+  trace of what caused it. Validation (#4, `src/core/validation.rs`): every new report is validated on its trace and
+  sent to the Admiral as an `admiral.Report`, reproduced or not: the reporter's calls (`CreateTicketRequest.calls`)
+  replayed 3 times, reproduced only when a re-run fails as reported; the evidence (exchanges, trace events, log
+  lines, versions; the reporter's requests never leave) through the generated credential redaction and held to the
+  Admiral's bounds; the cause classified (tenant code, platform service) from the trace's first failing hop, with a
+  confidence. The ticket moves to VALIDATING, then REPRODUCED or NOT_YET_REPRODUCED; the Admiral's reproduce request
+  re-runs it as the next revision.
+- **Gaps:** validation reaches the tenant's services through a port with nothing behind it yet: tacplus has no path
+  to call a tenant's services by method or read a call's trace, logs and versions (tacplus-dev/tacplus#1235,
+  tacplus-dev/tacplus#265), so every report goes to the Admiral not yet reproduced, saying why (PROPOSALS.md). A
+  report in words alone is not run; the classification never says "generator" (PROPOSALS.md). Make-before-break rotation of the stream is the generated client's and the
   Admiral's (`admiral.AdmiralRotating`, tacplus-dev/admiral#12): not yet checked on a deploy that the stream outlives a
   token (PROPOSALS.md); the generated client retries every 5s, not with growing backoff
   (PROPOSALS.md). The stream's state is in memory. Tickets are held in memory, lost on a restart (PROPOSALS.md, a
