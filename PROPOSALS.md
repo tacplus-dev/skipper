@@ -74,7 +74,9 @@ Loopers propose here; Jody decides, and an accepted proposal becomes a ROADMAP l
   tacplus-dev/admiral (both sides must serve the `AdmiralRotating` sibling), then check on a deploy that the stream
   outlives a token. Pinned here in #10 (2.7.2: the generated client opens the stream through
   `rotation::RotatingChannel`, falling back to the plain stream against a server without the sibling); the
-  Admiral's half is its move to 2.7 (tacplus-dev/admiral#12), and the deploy check after it.
+  Admiral's half is its move to 2.7 (tacplus-dev/admiral#12), and the deploy check after it. Done in #3: the Admiral
+  serves `admiral.AdmiralRotating` since admiral#12 and the Skipper is on 2.8.0 (#15), so both sides rotate; left is
+  the check on a deploy that the stream outlives a token, which needs a deployment (no release image yet, above).
 - **Reconnect with growing backoff and jitter.** The generated bidi client (tacplus 2.6.13 `grpcclient_bidi.rs.tmpl`,
   and 2.7.2's) retries every 5s, fixed; the design says "reconnects with backoff". Every Skipper of a deployment
   redialling an Admiral that is down, every 5s at once, is the herd that backoff avoids. It is the generator's (a
