@@ -4,6 +4,9 @@ mod service_tests;
 mod tickets;
 #[cfg(test)]
 mod tickets_tests;
+mod validation;
+#[cfg(test)]
+mod validation_tests;
 
 use std::error::Error;
 use std::sync::Arc;

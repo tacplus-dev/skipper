@@ -13,7 +13,8 @@ import "sys/spec.proto";
 // tenant, in that tenant's namespace (/tenants/<name>), with no privilege in
 // /system. The generated door refuses every caller outside its tenant.
 //
-// The ticket API (#2) is here; the stream to the Admiral (#3) is the client
+// The ticket API (#2) is here, with the reporter's calls the report's
+// validation (#4) replays; the stream to the Admiral (#3) is the client
 // below, and the rest come in their own issues. Every rpc declares its route_field (the target tenant's
 // tid), as a tenant-owned service must.
 // ---------------------------------------------------------------------------
@@ -142,6 +143,26 @@ message CreateTicketRequest {
   // client_request_id makes a retry safe: the same reporter sending the same
   // client_request_id again gets the ticket of the first report, not a second.
   string client_request_id = 6 [(spec.assert_max_size) = 128];
+  // calls are the calls that went wrong, when the reporter has them (an agent
+  // usually does): the Skipper replays them against the tenant's own services
+  // to reproduce the report (#4). Their requests never leave the tenant.
+  repeated ReportedCall calls = 7 [(spec.assert_max_size) = 16];
+}
+
+// ReportedCall is one call that went wrong, as the reporter made it.
+message ReportedCall {
+  // method is the rpc, "<package>.<Service>/<Method>".
+  string method = 1 [(spec.assert_required) = true, (spec.assert_max_size) = 256];
+  // request_json is the request, as proto3 JSON.
+  string request_json = 2 [(spec.assert_max_size) = 65536];
+  // grpc_code is the gRPC status code the call answered: 0 when it succeeded
+  // with a wrong answer.
+  int32 grpc_code = 3 [(spec.assert_ge) = 0, (spec.assert_le) = 16];
+  // error is the error as the call returned it.
+  string error = 4 [(spec.assert_max_size) = 1024];
+  // call_trace_id is the call's trace, when it was traced. (Not `trace_id`:
+  // that is field 200, which tacplus injects into every message.)
+  string call_trace_id = 5 [(spec.assert_max_size) = 64];
 }
 
 message CreateTicketResponse {

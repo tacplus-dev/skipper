@@ -1,7 +1,8 @@
 //! The Skipper service. The ServiceManager serves what tacplus generates from proto/services/skipper.proto: the
 //! ticket API (#2) behind the generated door, which refuses every caller outside this instance's tenant, and its
 //! config watch. The handler also holds the Skipper's side of its stream to the Admiral (#3), which main.rs connects
-//! and the shutdown ends with a goodbye.
+//! and the shutdown ends with a goodbye, and the reports' validation (#4), which every new report starts and which
+//! sends each report on that stream.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -16,9 +17,11 @@ use tokio::sync::watch;
 use tonic::Status;
 
 use skipper::core::admiral::{AdmiralChannel, Outbox};
+use skipper::core::validation::NoTenantAccess;
 use skipper::core::Core;
 
 use crate::tickets::{self, DeskError, Report, TicketDesk};
+use crate::validation::Validations;
 
 type TicketStream = Pin<Box<dyn futures::Stream<Item = Result<Ticket, Status>> + Send>>;
 
@@ -73,15 +76,22 @@ fn updates(rx: watch::Receiver<Ticket>) -> TicketStream {
     }))
 }
 
-/// The ticket API: Report (CreateTicket), Status (GetTicket) and Updates (SubscribeTicket), on the desk.
-/// None of them makes a call of its own, so there is no trace_id to carry on (looper#51).
+/// The ticket API: Report (CreateTicket), Status (GetTicket) and Updates (SubscribeTicket), on the desk. A new report
+/// starts its validation (#4), on the report's trace: every call the validation makes and the report it sends carry it
+/// (looper#51). GetTicket and SubscribeTicket make no call of their own.
 pub struct TicketsService {
     desk: Arc<TicketDesk>,
+    validations: Option<Arc<Validations>>,
 }
 
 impl TicketsService {
+    /// The ticket API with no validation: a report stays RECEIVED.
     pub fn new(desk: Arc<TicketDesk>) -> Self {
-        TicketsService { desk }
+        TicketsService { desk, validations: None }
+    }
+
+    pub fn with_validations(desk: Arc<TicketDesk>, validations: Arc<Validations>) -> Self {
+        TicketsService { desk, validations: Some(validations) }
     }
 }
 
@@ -94,10 +104,15 @@ impl TicketsHandler for TicketsService {
             details: req.details,
             service: req.service,
             client_request_id: req.client_request_id,
+            calls: req.calls,
         };
-        let ticket = self.desk.create(&reporter, report, now_ms()).map_err(|e| status(e, ""))?;
+        let (ticket, new) = self.desk.take(&reporter, report, now_ms()).map_err(|e| status(e, ""))?;
         // The ticket id only: the report is the tenant's, and stays out of the log.
         tracing::info!(ticket_id = %ticket.ticket_id, "ticket received");
+        if let (true, Some(validations)) = (new, &self.validations) {
+            // The validation is caused by the report: it runs on the report's trace.
+            validations.start(&req.trace_id, &ticket.ticket_id).map_err(Status::internal)?; // propagate
+        }
         Ok(CreateTicketResponse { acknowledgement: tickets::acknowledgement(&ticket), ticket: Some(ticket), ..Default::default() })
     }
 
@@ -118,7 +133,8 @@ impl TicketsHandler for TicketsService {
 }
 
 /// The lifecycle handler the ServiceManager runs. It holds the ticket desk, the deterministic core, which holds
-/// every client and token and the advisor, and the stream to the Admiral, whose updates move the desk's tickets.
+/// every client and token and the advisor, the stream to the Admiral, whose updates move the desk's tickets, and the
+/// reports' validation, which sends them on it and re-runs them when the Admiral asks.
 pub struct SkipperHandler {
     desk: Arc<TicketDesk>,
     tickets: Arc<TicketsService>,
@@ -134,8 +150,12 @@ impl SkipperHandler {
     pub fn new(core: Arc<Core>) -> Self {
         let desk = Arc::new(TicketDesk::default());
         let (admiral, outbox) = AdmiralChannel::new(desk.clone());
+        // No path to the tenant's services yet (tacplus-dev/tacplus#1235): every report is sent not yet reproduced,
+        // saying so.
+        let validations = Arc::new(Validations::new(desk.clone(), admiral.clone(), Arc::new(NoTenantAccess)));
+        admiral.set_reproducer(validations.clone());
         SkipperHandler {
-            tickets: Arc::new(TicketsService::new(desk.clone())),
+            tickets: Arc::new(TicketsService::with_validations(desk.clone(), validations)),
             desk,
             admiral,
             outbox: std::sync::Mutex::new(Some(outbox)),

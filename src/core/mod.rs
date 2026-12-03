@@ -8,6 +8,7 @@ pub mod admiral;
 pub mod llmproxy;
 pub mod proposal;
 pub mod reads;
+pub mod validation;
 
 use std::sync::Arc;
 

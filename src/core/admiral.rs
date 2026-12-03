@@ -9,7 +9,8 @@
 //! - The Admiral's updates move the report's ticket (FILED, FIX_LANDED, FIX_DEPLOYED, CLOSED) on the ticket desk,
 //!   each update once, however often it is replayed.
 //! - What the Admiral sends is a request: the Skipper decides each one by its own policy (`AdmiralChannel::decide`)
-//!   and answers or declines it. It never acts past its own privileges for one.
+//!   and answers or declines it. It never acts past its own privileges for one. A request to re-run a report's
+//!   reproduction goes to its validation (#4, `Reproducer`), which sends the result as the report's next revision.
 //!
 //! The generated S2S client holds the stream: it reconnects after any end, and calls `opening` on each connect. From
 //! tacplus 2.7 it carries the stream across tokens itself, by make-before-break rotation (tacplus-dev/tacplus#259,
@@ -20,7 +21,7 @@
 //! State is held in memory, as the ticket desk's is (PROPOSALS.md, a durable ticket store).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use skipper_model::s2sm::ServiceManager;
@@ -52,6 +53,12 @@ pub trait TicketSignals: Send + Sync {
     /// Moves the ticket `ticket_id` to `to`, saying `detail`; an error when it does not move (not forward, or no
     /// such ticket).
     fn signal(&self, ticket_id: &str, to: TicketState, detail: &str, now_ms: i64) -> Result<(), String>;
+}
+
+/// What re-runs a report's validation when the Admiral asks (#4): it starts the re-run, on the trace of the request,
+/// and says which revision of the report it will send, or why it cannot.
+pub trait Reproducer: Send + Sync {
+    fn reproduce(&self, trace_id: &str, report_id: &str) -> Result<u32, String>;
 }
 
 /// Why a report was not sent.
@@ -96,12 +103,19 @@ pub struct AdmiralChannel {
     signals: Arc<dyn TicketSignals>,
     reports: Mutex<HashMap<String, Tracked>>,
     outbox: mpsc::UnboundedSender<Outgoing>,
+    reproducer: OnceLock<Arc<dyn Reproducer>>,
 }
 
 impl AdmiralChannel {
     pub fn new(signals: Arc<dyn TicketSignals>) -> (Arc<Self>, Outbox) {
         let (outbox, rx) = mpsc::unbounded_channel();
-        (Arc::new(AdmiralChannel { signals, reports: Mutex::default(), outbox }), Outbox(rx))
+        (Arc::new(AdmiralChannel { signals, reports: Mutex::default(), outbox, reproducer: OnceLock::new() }), Outbox(rx))
+    }
+
+    /// Sets what re-runs a report when the Admiral asks: the report's validation, which sends through this channel.
+    /// Set once; until then the Skipper declines those requests.
+    pub fn set_reproducer(&self, reproducer: Arc<dyn Reproducer>) {
+        let _ = self.reproducer.set(reproducer);
     }
 
     /// What the Skipper sends first on each (re)opened stream: its hello, then every report revision not accepted yet.
@@ -196,7 +210,7 @@ impl AdmiralChannel {
             Some(admiral_message::Body::Request(request)) => {
                 let answer = RequestAnswer {
                     request_id: request.request_id.clone(),
-                    outcome: Some(self.decide(&request)),
+                    outcome: Some(self.decide(&message.trace_id, &request)),
                     ..Default::default()
                 };
                 vec![SkipperMessage {
@@ -234,10 +248,11 @@ impl AdmiralChannel {
         }
     }
 
-    /// The Skipper's policy on one request of the Admiral's: it answers only for reports it sent, and only within what
-    /// it can do today. It reads no tenant configuration yet (assisted configuration, #6) and reproduces nothing yet
-    /// (validation, #4), so it declines those, saying why.
-    pub fn decide(&self, request: &AdmiralRequest) -> request_answer::Outcome {
+    /// The Skipper's policy on one request of the Admiral's, on the request's trace: it answers only for reports it
+    /// sent, and only within what it can do today. It reads no tenant configuration yet (assisted configuration, #6),
+    /// so it declines that, saying why; a re-run of a reproduction it starts (validation, #4) and names the revision
+    /// that will carry it.
+    pub fn decide(&self, trace_id: &str, request: &AdmiralRequest) -> request_answer::Outcome {
         let report_id = match &request.kind {
             Some(admiral_request::Kind::TenantConfig(r)) => &r.report_id,
             Some(admiral_request::Kind::Reproduce(r)) => &r.report_id,
@@ -250,7 +265,13 @@ impl AdmiralChannel {
             Some(admiral_request::Kind::TenantConfig(_)) => {
                 declined("this Skipper does not read its tenant's configuration yet")
             }
-            _ => declined("this Skipper does not reproduce reports yet"),
+            _ => match self.reproducer.get() {
+                Some(reproducer) => match reproducer.reproduce(trace_id, report_id) {
+                    Ok(revision) => request_answer::Outcome::ReproducedRevision(revision),
+                    Err(why) => declined(&why),
+                },
+                None => declined("this Skipper does not reproduce reports yet"),
+            },
         }
     }
 
@@ -333,7 +354,7 @@ fn ticket_signal(update: &ReportUpdate) -> Option<(TicketState, String)> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, OnceLock};
 
     use skipper_model::types::services::admiral::admiral::{
         admiral_message, admiral_request, request_answer, skipper_message, AdmiralHello, AdmiralMessage,
@@ -342,7 +363,7 @@ mod tests {
     };
     use skipper_model::types::services::skipper::TicketState;
 
-    use super::{AdmiralChannel, Outbox, SendError, TicketSignals, SKIPPER_VERSION};
+    use super::{AdmiralChannel, Outbox, Reproducer, SendError, TicketSignals, SKIPPER_VERSION};
 
     // The ticket desk as a recorder: every signal it was sent, each moving the ticket.
     #[derive(Default)]
@@ -590,6 +611,42 @@ mod tests {
         assert_eq!(answer(request("r-3", config("t-2"))), "no such report from this Skipper");
         assert_eq!(answer(request("r-4", reproduce("t-2"))), "no such report from this Skipper");
         assert_eq!(answer(request("r-5", None)), "a request this Skipper does not know");
+    }
+
+    // Validation re-runs: what re-runs a reproduction for which report, and on which trace.
+    #[derive(Default)]
+    struct Reruns(Mutex<Vec<(String, String)>>);
+
+    impl Reproducer for Reruns {
+        fn reproduce(&self, trace_id: &str, report_id: &str) -> Result<u32, String> {
+            if report_id == "t-busy" {
+                return Err("busy".to_string());
+            }
+            self.0.lock().unwrap().push((trace_id.to_string(), report_id.to_string()));
+            Ok(2)
+        }
+    }
+
+    // With validation (#4) the Skipper re-runs a reproduction the Admiral asks for, on the request's trace, and names
+    // the revision that carries it; still only for its own reports, and still no config.
+    #[test]
+    fn a_reproduction_is_re_run_on_the_admirals_request() {
+        let (channel, _, _) = channel();
+        let reruns = Arc::new(Reruns::default());
+        channel.set_reproducer(reruns.clone());
+        channel.send_report("t", report("t-1", 1)).unwrap();
+        channel.send_report("t", report("t-busy", 1)).unwrap();
+        let reproduce = |id: &str| {
+            Some(admiral_request::Kind::Reproduce(ReproduceRequest { report_id: id.to_string(), ..Default::default() }))
+        };
+        assert_eq!(outcome(&channel.receive(request("r-1", reproduce("t-1")), 1)), request_answer::Outcome::ReproducedRevision(2));
+        assert_eq!(*reruns.0.lock().unwrap(), vec![("trace-admiral-1".to_string(), "t-1".to_string())]);
+        assert_eq!(declined_because(outcome(&channel.receive(request("r-2", reproduce("t-busy")), 1))), "busy");
+        assert_eq!(
+            declined_because(outcome(&channel.receive(request("r-3", reproduce("t-2")), 1))),
+            "no such report from this Skipper"
+        );
+        assert_eq!(reruns.0.lock().unwrap().len(), 1);
     }
 
     // Trace propagation (tacplus-dev/looper#51): the answer is sent because of the Admiral's request, so it goes on the

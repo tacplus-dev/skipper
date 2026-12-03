@@ -9,7 +9,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use skipper::core::admiral::TicketSignals;
-use skipper_model::types::services::skipper::{Ticket, TicketEvent, TicketState};
+use skipper::core::validation::Problem;
+use skipper_model::types::services::skipper::{ReportedCall, Ticket, TicketEvent, TicketState};
 use tokio::sync::watch;
 
 /// One hour, the rate limit's period.
@@ -19,14 +20,14 @@ const HOUR_MS: i64 = 60 * 60 * 1000;
 pub const DEFAULT_REPORTS_PER_HOUR: i32 = 10;
 
 /// What a reporter sends: `CreateTicketRequest` without the routing and the reporter, which the desk does not
-/// take from a request. Its details and service are the report's validation's (#4) to read.
+/// take from a request. Its details, service and calls are the report's validation's (#4) to read.
 #[derive(Debug, Default, Clone)]
-#[allow(dead_code)]
 pub struct Report {
     pub summary: String,
     pub details: String,
     pub service: String,
     pub client_request_id: String,
+    pub calls: Vec<ReportedCall>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,8 +49,7 @@ struct Bucket {
 struct Entry {
     reporter: String,
     client_request_id: String,
-    // Kept for the report's validation (#4) and the Admiral (#3); the reporter follows the ticket.
-    #[allow(dead_code)]
+    // Kept for the report's validation (#4), which re-runs it when the Admiral asks; the reporter follows the ticket.
     report: Report,
     updates: watch::Sender<Ticket>,
 }
@@ -95,6 +95,11 @@ impl TicketDesk {
     /// that repeats a `client_request_id` of the same reporter is a retry and gets that ticket again, costing
     /// nothing. Otherwise it takes one of the reporter's `reports_per_hour`, or is refused.
     pub fn create(&self, reporter: &str, report: Report, now_ms: i64) -> Result<Ticket, DeskError> {
+        self.take(reporter, report, now_ms).map(|(ticket, _)| ticket)
+    }
+
+    /// `create`, saying whether the ticket is new (false for a retry): a new report's validation starts (#4).
+    pub fn take(&self, reporter: &str, report: Report, now_ms: i64) -> Result<(Ticket, bool), DeskError> {
         let per_hour = f64::from(self.reports_per_hour());
         let mut desk = self.desk.lock().unwrap();
 
@@ -104,7 +109,7 @@ impl TicketDesk {
                 .values()
                 .find(|e| e.reporter == reporter && e.client_request_id == report.client_request_id);
             if let Some(entry) = retried {
-                return Ok(entry.ticket());
+                return Ok((entry.ticket(), false));
             }
         }
 
@@ -148,7 +153,7 @@ impl TicketDesk {
                 updates,
             },
         );
-        Ok(ticket)
+        Ok((ticket, true))
     }
 
     /// How many tickets the desk holds.
@@ -164,6 +169,19 @@ impl TicketDesk {
             Some(entry) if entry.reporter == reporter => Ok(entry.ticket()),
             _ => Err(DeskError::NotFound),
         }
+    }
+
+    /// The report of the ticket `ticket_id`, as its validation (#4) reads it: without its reporter.
+    pub fn problem(&self, ticket_id: &str) -> Option<Problem> {
+        let desk = self.desk.lock().unwrap();
+        let entry = desk.tickets.get(ticket_id)?;
+        Some(Problem {
+            summary: entry.report.summary.clone(),
+            details: entry.report.details.clone(),
+            service: entry.report.service.clone(),
+            calls: entry.report.calls.clone(),
+            reported_at_ms: entry.ticket().received_at_ms,
+        })
     }
 
     /// The updates of the ticket `ticket_id`, when `reporter` reported it: a receiver holding its current state,
